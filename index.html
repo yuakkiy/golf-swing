@@ -329,7 +329,7 @@ async function loadDetector(){
   await tf.ready();
   detector = await poseDetection.createDetector(
     poseDetection.SupportedModels.BlazePose,
-    { runtime:'tfjs', modelType:'full', enableSmoothing: true }
+    { runtime:'tfjs', modelType:'lite', enableSmoothing: true }
   );
   toast('骨格検知モデル読み込み完了');
 }
@@ -516,7 +516,8 @@ btnStart.addEventListener('click', async ()=>{
   histWrist.length = histShoulder.length = histHip.length = 0;
 
   if(!detector){
-    setStatus(S.WATCH, '🔄 モデル読み込み中…');
+    setStatus(S.WATCH, '🔄 モデル読み込み中… (10〜30秒)');
+    toast('初回のみ時間がかかります。お待ちください');
     await loadDetector();
   }
   setStatus(S.WATCH, '📐 全身が映る距離まで離れてください');
