@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Golf Swing">
+<title>ゴルフスイング録画</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: #000;
+  color: #fff;
+  font-family: -apple-system, 'Helvetica Neue', sans-serif;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  user-select: none;
+}
+
+/* ===== Camera ===== */
+#camera-wrap {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  background: #111;
+}
+
+#video {
+  position: absolute;
+  width: 100%; height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+#canvas {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  pointer-events: none;
+}
+
+/* ===== Status ===== */
+#status {
+  position: absolute;
+  top: env(safe-area-inset-top, 16px);
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 16px;
+  padding: 9px 22px;
+  border-radius: 22px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  z-index: 20;
+  transition: background 0.3s, color 0.3s;
+}
+.s-init     { background: rgba(30,30,30,0.85); color: #aaa; }
+.s-watch    { background: rgba(30,30,30,0.85); color: #fff; }
+.s-ready    { background: rgba(52,211,153,0.92); color: #fff; }
+.s-rec      { background: rgba(239,68,68,0.92);  color: #fff; }
+.s-done     { background: rgba(59,130,246,0.92); color: #fff; }
+
+/* 録画中の赤丸 */
+#rec-dot {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 16px) + 20px);
+  right: 20px;
+  width: 13px; height: 13px;
+  border-radius: 50%;
+  background: #ef4444;
+  display: none;
+  z-index: 20;
+  animation: blink 1s infinite;
+}
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:.15} }
+
+/* プログレスバー（アドレス検知） */
+#addr-bar-wrap {
+  position: absolute;
+  bottom: 0; left: 0; right: 0;
+  height: 4px;
+  background: rgba(255,255,255,0.1);
+  display: none;
+}
+#addr-bar {
+  height: 100%;
+  width: 0%;
+  background: #34d399;
+  transition: width 0.1s linear;
+}
+
+/* ===== Controls ===== */
+#controls {
+  padding: 16px 20px calc(env(safe-area-inset-bottom, 0px) + 20px);
+  background: #0d1117;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.row { display: flex; align-items: center; gap: 10px; }
+
+.label { font-size: 12px; color: #888; white-space: nowrap; }
+
+input[type=range] {
+  flex: 1;
+  accent-color: #34d399;
+  height: 4px;
+}
+
+.val {
+  font-size: 13px;
+  font-weight: 700;
+  color: #34d399;
+  min-width: 20px;
+  text-align: right;
+}
+
+.btn-row { display: flex; gap: 10px; }
+
+.btn {
+  flex: 1;
+  padding: 15px 10px;
+  border: none;
+  border-radius: 14px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity .15s, transform .1s;
+}
+.btn:active { transform: scale(.96); opacity: .85; }
+.btn:disabled { opacity: .3; }
+
+#btn-start { background: #34d399; color: #0d1117; }
+#btn-reset { background: #1e2530; color: #ccc; border: 1px solid #2a3140; }
+
+/* 保存ボタン */
+#save-wrap { display: none; }
+#btn-save {
+  width: 100%;
+  padding: 15px;
+  border: none;
+  border-radius: 14px;
+  font-size: 16px;
+  font-weight: 700;
+  background: #3b82f6;
+  color: #fff;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+#btn-save:active { opacity: .8; }
+
+/* ===== Toast ===== */
+#toast {
+  position: absolute;
+  bottom: 120px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(0,0,0,.8);
+  color: #fff;
+  padding: 10px 20px;
+  border-radius: 20px;
+  font-size: 13px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .3s;
+  white-space: nowrap;
+  z-index: 30;
+}
+#toast.show { opacity: 1; }
+
+/* ===== Modal ===== */
+#modal {
+  display: none;
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,.7);
+  z-index: 50;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+#modal.open { display: flex; }
+#modal-box {
+  background: #1e2530;
+  border-radius: 20px;
+  padding: 28px 24px;
+  max-width: 340px;
+  width: 100%;
+  text-align: center;
+}
+#modal-box h2 { font-size: 18px; margin-bottom: 10px; }
+#modal-box p  { font-size: 14px; color: #aaa; line-height: 1.6; margin-bottom: 20px; }
+#modal-ok {
+  width: 100%;
+  padding: 13px;
+  border: none;
+  border-radius: 12px;
+  background: #34d399;
+  color: #0d1117;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+</style>
+</head>
+<body>
+
+<div id="camera-wrap">
+  <video id="video" autoplay playsinline muted></video>
+  <canvas id="canvas"></canvas>
+  <div id="rec-dot"></div>
+  <div id="status" class="s-init">カメラ起動中…</div>
+  <div id="addr-bar-wrap"><div id="addr-bar"></div></div>
+  <div id="toast"></div>
+</div>
+
+<div id="controls">
+  <div class="row">
+    <span class="label">構え感度</span>
+    <input type="range" id="sens" min="1" max="10" value="5">
+    <span class="val" id="sens-val">5</span>
+  </div>
+  <div class="btn-row">
+    <button class="btn" id="btn-start" disabled>検知スタート</button>
+    <button class="btn" id="btn-reset">リセット</button>
+  </div>
+  <div id="save-wrap">
+    <button id="btn-save">📥 動画をファイルに保存</button>
+  </div>
+</div>
+
+<div id="modal">
+  <div id="modal-box">
+    <h2>⚠️ エラー</h2>
+    <p id="modal-msg">エラーが発生しました。</p>
+    <button id="modal-ok">OK</button>
+  </div>
+</div>
+
+<!-- TensorFlow.js -->
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-core@4.22.0/dist/tf-core.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-webgl@4.22.0/dist/tf-backend-webgl.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection@2.1.3/dist/pose-detection.min.js"></script>
+
+<script>
+// ===== DOM =====
+const video    = document.getElementById('video');
+const canvas   = document.getElementById('canvas');
+const ctx      = canvas.getContext('2d');
+const statusEl = document.getElementById('status');
+const recDot   = document.getElementById('rec-dot');
+const addrBarW = document.getElementById('addr-bar-wrap');
+const addrBar  = document.getElementById('addr-bar');
+const sensEl   = document.getElementById('sens');
+const sensVal  = document.getElementById('sens-val');
+const btnStart = document.getElementById('btn-start');
+const btnReset = document.getElementById('btn-reset');
+const saveWrap = document.getElementById('save-wrap');
+const btnSave  = document.getElementById('btn-save');
+const toastEl  = document.getElementById('toast');
+const modal    = document.getElementById('modal');
+const modalMsg = document.getElementById('modal-msg');
+const modalOk  = document.getElementById('modal-ok');
+
+// ===== State =====
+const S = { INIT:'init', WATCH:'watch', ADDR:'addr', REC:'rec', DONE:'done' };
+let state = S.INIT;
+let detector = null;
+let stream   = null;
+let rafId    = null;
+let mediaRecorder = null;
+let chunks   = [];
+let savedBlob = null;
+
+// 判定カウンター
+let addrFrames    = 0;
+let peakReached   = false;
+let stillFrames   = 0;
+
+// 履歴平滑化
+const HIST = 5;
+const histWrist = [], histShoulder = [], histHip = [];
+function pushH(a,v){ a.push(v); if(a.length>HIST) a.shift(); }
+function avgH(a){ return a.length ? a.reduce((s,v)=>s+v,0)/a.length : null; }
+
+// ===== Sensitivity =====
+function cfg(){
+  const s = +sensEl.value;
+  return {
+    addrNeed : Math.round(55 - s*4.5),  // 10〜55フレーム
+    stillNeed: Math.round(35 - s*3),    // 5〜35フレーム
+  };
+}
+
+sensEl.addEventListener('input', ()=>{ sensVal.textContent = sensEl.value; });
+
+// ===== Camera =====
+async function startCamera(){
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video:{ facingMode:'environment', width:{ideal:1280}, height:{ideal:720} },
+      audio: false
+    });
+    video.srcObject = stream;
+    await video.play();
+    resizeCanvas();
+    setStatus(S.WATCH, '📐 全身が映る距離まで離れてください');
+    btnStart.disabled = false;
+  } catch(e){
+    showModal('カメラを許可してください。\nSafari設定→カメラ→「許可」');
+  }
+}
+
+function resizeCanvas(){
+  canvas.width  = video.videoWidth  || canvas.offsetWidth;
+  canvas.height = video.videoHeight || canvas.offsetHeight;
+}
+window.addEventListener('resize', resizeCanvas);
+
+// ===== TF.js Pose detector =====
+async function loadDetector(){
+  await tf.setBackend('webgl');
+  await tf.ready();
+  detector = await poseDetection.createDetector(
+    poseDetection.SupportedModels.BlazePose,
+    { runtime:'tfjs', modelType:'full', enableSmoothing: true }
+  );
+  toast('骨格検知モデル読み込み完了');
+}
+
+// ===== Detection loop =====
+async function loop(){
+  if(state === S.INIT || state === S.DONE){ rafId = null; return; }
+  rafId = requestAnimationFrame(loop);
+  if(!detector || video.readyState < 2) return;
+
+  let poses;
+  try { poses = await detector.estimatePoses(video, { flipHorizontal: false }); }
+  catch(e){ return; }
+
+  resizeCanvas();
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  if(!poses.length){ return; }
+  const kp = poses[0].keypoints;
+
+  // keypoint by name
+  const K = {};
+  kp.forEach(p => K[p.name] = p);
+
+  const wristY    = avg2y(K['left_wrist'],  K['right_wrist']);
+  const shoulderY = avg2y(K['left_shoulder'],K['right_shoulder']);
+  const hipY      = avg2y(K['left_hip'],    K['right_hip']);
+
+  if(wristY)    pushH(histWrist,    wristY);
+  if(shoulderY) pushH(histShoulder, shoulderY);
+  if(hipY)      pushH(histHip,      hipY);
+
+  const aW = avgH(histWrist);
+  const aS = avgH(histShoulder);
+  const aH = avgH(histHip);
+
+  drawSkeleton(kp);
+
+  // ----- 状態機械 -----
+  const { addrNeed, stillNeed } = cfg();
+
+  // アドレス判定：手首y > 肩y+0.05（手首が肩より下）かつ手首y < 腰y+0.1
+  const isAddr = aW && aS && aH &&
+                 aW > aS + 0.05 &&
+                 aW < aH + 0.12;
+
+  if(state === S.WATCH){
+    addrBarW.style.display = 'block';
+    if(isAddr){
+      addrFrames++;
+      addrBar.style.width = Math.min(100, addrFrames/addrNeed*100) + '%';
+      if(addrFrames >= addrNeed){
+        setStatus(S.ADDR,'🏌 構え確認！録画開始します');
+        addrBarW.style.display = 'none';
+        setTimeout(startRecording, 400);
+      }
+    } else {
+      addrFrames = Math.max(0, addrFrames - 2);
+      addrBar.style.width = Math.min(100, addrFrames/addrNeed*100) + '%';
+    }
+  }
+
+  if(state === S.REC){
+    // ピーク：手首が肩より上に上がった
+    if(aW && aS && aW < aS - 0.05) peakReached = true;
+
+    // フィニッシュ静止：ピーク後、手首が再び肩より高い位置で静止
+    if(peakReached && aW && aS && aW < aS + 0.1){
+      stillFrames++;
+      if(stillFrames >= stillNeed) stopRecording();
+    } else {
+      stillFrames = Math.max(0, stillFrames - 1);
+    }
+  }
+}
+
+function avg2y(a, b){
+  if(!a || !b) return null;
+  if((a.score||0) < 0.3 || (b.score||0) < 0.3) return null;
+  return (a.y + b.y) / 2 / canvas.height;
+}
+
+// ===== Draw skeleton =====
+const CONNECTIONS = [
+  ['left_shoulder','right_shoulder'],
+  ['left_shoulder','left_elbow'],['left_elbow','left_wrist'],
+  ['right_shoulder','right_elbow'],['right_elbow','right_wrist'],
+  ['left_shoulder','left_hip'],['right_shoulder','right_hip'],
+  ['left_hip','right_hip'],
+  ['left_hip','left_knee'],['left_knee','left_ankle'],
+  ['right_hip','right_knee'],['right_knee','right_ankle'],
+];
+
+function drawSkeleton(kp){
+  const K = {};
+  kp.forEach(p => K[p.name] = p);
+  const color = state === S.REC ? '#ef4444' : '#34d399';
+  const W = canvas.width;
+
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = color + 'aa';
+  CONNECTIONS.forEach(([a,b])=>{
+    const pa = K[a], pb = K[b];
+    if(!pa||!pb||(pa.score||0)<0.3||(pb.score||0)<0.3) return;
+    ctx.beginPath();
+    ctx.moveTo(W - pa.x, pa.y);
+    ctx.lineTo(W - pb.x, pb.y);
+    ctx.stroke();
+  });
+
+  ctx.fillStyle = '#fff';
+  kp.forEach(p=>{
+    if((p.score||0) < 0.3) return;
+    ctx.beginPath();
+    ctx.arc(W - p.x, p.y, 5, 0, Math.PI*2);
+    ctx.fillStyle = color;
+    ctx.fill();
+  });
+}
+
+// ===== Recording =====
+function startRecording(){
+  if(state !== S.ADDR) return;
+  chunks = [];
+  const mime = bestMime();
+  if(!mime){ showModal('この端末ではMediaRecorderが使えません。'); return; }
+
+  mediaRecorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8_000_000 });
+  mediaRecorder.ondataavailable = e => { if(e.data.size>0) chunks.push(e.data); };
+  mediaRecorder.onstop = onRecordStop;
+  mediaRecorder.start(100);
+
+  peakReached = false;
+  stillFrames = 0;
+  setStatus(S.REC, '🔴 録画中…スイングしてください');
+  recDot.style.display = 'block';
+}
+
+function stopRecording(){
+  if(state !== S.REC) return;
+  mediaRecorder.stop();
+  recDot.style.display = 'none';
+  setStatus(S.DONE, '✅ 録画完了！');
+  rafId = null;
+}
+
+function onRecordStop(){
+  const mime = mediaRecorder.mimeType || 'video/mp4';
+  const ext  = mime.includes('mp4') ? 'mp4' : 'webm';
+  savedBlob  = new Blob(chunks, { type: mime });
+  savedBlobExt = ext;
+  saveWrap.style.display = 'block';
+}
+
+let savedBlobExt = 'mp4';
+
+btnSave.addEventListener('click', async ()=>{
+  if(!savedBlob) return;
+  const fname = `golf_${Date.now()}.${savedBlobExt}`;
+  // claude.downloads があれば使う、なければ blob URL fallback
+  if(window.claude?.downloads?.save){
+    try { await window.claude.downloads.save(fname, savedBlob); return; } catch(_){}
+  }
+  const url = URL.createObjectURL(savedBlob);
+  const a = document.createElement('a');
+  a.href = url; a.download = fname;
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a);
+  setTimeout(()=>URL.revokeObjectURL(url), 8000);
+  toast('ファイルアプリに保存されます');
+});
+
+function bestMime(){
+  return ['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm']
+    .find(m => MediaRecorder.isTypeSupported(m)) || '';
+}
+
+// ===== Buttons =====
+btnStart.addEventListener('click', async ()=>{
+  if(state !== S.WATCH) return;
+  btnStart.disabled = true;
+  saveWrap.style.display = 'none';
+  addrFrames = 0; peakReached = false; stillFrames = 0;
+  histWrist.length = histShoulder.length = histHip.length = 0;
+
+  if(!detector){
+    setStatus(S.WATCH, '🔄 モデル読み込み中…');
+    await loadDetector();
+  }
+  setStatus(S.WATCH, '📐 全身が映る距離まで離れてください');
+  loop();
+});
+
+btnReset.addEventListener('click', ()=>{
+  if(rafId){ cancelAnimationFrame(rafId); rafId = null; }
+  if(state === S.REC){ mediaRecorder?.stop(); recDot.style.display = 'none'; }
+  addrFrames = 0; peakReached = false; stillFrames = 0;
+  histWrist.length = histShoulder.length = histHip.length = 0;
+  addrBarW.style.display = 'none';
+  addrBar.style.width = '0%';
+  saveWrap.style.display = 'none';
+  savedBlob = null;
+  state = S.WATCH;  // setStatusより前にstateを戻す
+  setStatus(S.WATCH, '📐 全身が映る距離まで離れてください');
+  btnStart.disabled = false;
+});
+
+// ===== Status helper =====
+function setStatus(s, txt){
+  state = s;
+  statusEl.className = `s-${s}`;
+  statusEl.textContent = txt;
+}
+
+// ===== Toast =====
+let toastTimer;
+function toast(msg){
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>toastEl.classList.remove('show'), 2500);
+}
+
+// ===== Modal =====
+function showModal(msg){ modalMsg.textContent = msg; modal.classList.add('open'); }
+modalOk.addEventListener('click', ()=>{ modal.classList.remove('open'); });
+
+// ===== Init =====
+startCamera();
+</script>
+</body>
+</html>
